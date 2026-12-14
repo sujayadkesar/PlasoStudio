@@ -1,0 +1,4 @@
+# Pinned: the progress wrapper is tested against this plaso release.
+plaso==20261027
+PySide6>=6.8
+psutil>=5.9

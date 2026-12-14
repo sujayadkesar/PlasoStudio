@@ -1,0 +1,4 @@
+# Upload .plaso files to a Timesketch server.
+timesketch-import-client
+# Undeclared dependency of timesketch-import-client.
+six

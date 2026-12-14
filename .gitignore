@@ -1,0 +1,14 @@
+# Build environment and outputs (the exe is published as a GitHub release asset, not committed)
+.venv/
+packaging/build/
+release/
+*.spec.bak
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Local data
+*.plaso
+*.log
+.claude/
