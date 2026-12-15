@@ -47,6 +47,27 @@ namespace PlasoStudioLauncher
             bool forceRepair = args.Contains("--repair");
             args = args.Where(a => a != "--repair").ToArray();
 
+            if (args.Contains("--unpack-only"))
+            {
+                // Unpack (or verify) the application without a window and without starting it.
+                // Used by the build and CI to test the single-file exe; exit code 0 = ready.
+                try
+                {
+                    if (forceRepair || !File.Exists(Path.Combine(target, Marker)) || !File.Exists(exe))
+                        Extract(target, (n, total, name) => { });
+                    if (!File.Exists(Path.Combine(target, Marker)) || !File.Exists(exe))
+                        throw new InvalidOperationException("the unpacked application is incomplete");
+                    File.WriteAllText(Path.Combine(root, "last-unpack.txt"), target, Encoding.UTF8);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    try { File.WriteAllText(Path.Combine(root, "last-unpack.txt"), "ERROR " + ex.Message, Encoding.UTF8); }
+                    catch (Exception) { }
+                    return 1;
+                }
+            }
+
             if (forceRepair || !File.Exists(Path.Combine(target, Marker)) || !File.Exists(exe))
             {
                 Application.EnableVisualStyles();

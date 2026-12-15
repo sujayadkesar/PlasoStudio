@@ -10,9 +10,16 @@
 #   release\PlasoStudio-portable.zip The same application as a plain folder (for USB
 #                                    sticks / forensic workstations without %LOCALAPPDATA%).
 #
-# Only the build machine needs Python 3.13 (py launcher) and Internet access for pip.
+# Only the build machine needs Python 3.13 and Internet access for pip.
+#
+#   -PythonExe <path>  create the build venv with this interpreter (default: py -3.13)
+#   -Test              after packaging, unpack the single-file exe and run tests\smoke_test.py on it
+#   -SkipInstall       reuse the existing .venv as is
+#   -SkipPyInstaller   reuse the existing PyInstaller output (packaging only)
 param(
     [string]$Python = "3.13",
+    [string]$PythonExe = "",
+    [switch]$Test,
     [switch]$SkipInstall,
     [switch]$SkipPyInstaller
 )
@@ -30,12 +37,14 @@ function Step($t) { Write-Host "`n== $t" -ForegroundColor Cyan }
 
 Step "Build environment"
 if (-not (Test-Path $py)) {
-    & py "-$Python" -m venv $venv
-    if ($LASTEXITCODE -ne 0) { throw "Could not create a Python $Python virtual environment (is the py launcher installed?)" }
+    if ($PythonExe) { & $PythonExe -m venv $venv } else { & py "-$Python" -m venv $venv }
+    if ($LASTEXITCODE -ne 0) { throw "Could not create a Python $Python virtual environment (pass -PythonExe or install the py launcher)" }
 }
 if (-not $SkipInstall) {
     & $py -m pip install --upgrade pip --quiet
-    & $py -m pip install -r requirements.txt -r requirements-optional.txt "pyinstaller>=6.10" --quiet
+    # constraints.txt pins every package to the versions this build was tested with
+    & $py -m pip install -r requirements.txt -r requirements-optional.txt "pyinstaller>=6.10" `
+        -c (Join-Path $root "packaging\constraints.txt") --quiet
     if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 }
 $env:PLASO_STUDIO_HOME = Join-Path $work "selftest_home_src"
@@ -101,6 +110,20 @@ $sums = foreach ($f in @($out, $portable)) {
     "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf)
 }
 Set-Content -Path (Join-Path $release "SHA256SUMS.txt") -Value $sums -Encoding ascii
+
+if ($Test) {
+    Step "Test the single-file exe (unpack + end-to-end job)"
+    $rt = Join-Path $work "test_runtime"
+    if (Test-Path $rt) { Remove-Item -Recurse -Force $rt }
+    New-Item -ItemType Directory -Force $rt | Out-Null
+    $env:PLASO_STUDIO_RUNTIME = $rt
+    $p = Start-Process -FilePath $out -ArgumentList "--unpack-only" -Wait -PassThru
+    Remove-Item Env:PLASO_STUDIO_RUNTIME
+    if ($p.ExitCode -ne 0) { throw "PlasoStudio.exe --unpack-only failed: $(Get-Content (Join-Path $rt 'last-unpack.txt') -ErrorAction SilentlyContinue)" }
+    $unpacked = Join-Path $rt $buildId
+    & $py (Join-Path $root "tests\smoke_test.py") --app $unpacked --work (Join-Path $work "smoke")
+    if ($LASTEXITCODE -ne 0) { throw "The end-to-end smoke test failed" }
+}
 
 $size = "{0:N0} MB" -f ((Get-Item $out).Length / 1MB)
 Write-Host "`nDone. Build $buildId" -ForegroundColor Green

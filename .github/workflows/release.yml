@@ -1,0 +1,94 @@
+name: Release
+
+# Pushing a tag such as v1.1.0 builds, tests and publishes the GitHub release with PlasoStudio.exe,
+# PlasoStudio-portable.zip and SHA256SUMS.txt. The tag must match APP_VERSION in studio/__init__.py, and the
+# release notes are the matching "## x.y.z" section of CHANGELOG.md.
+# Run it by hand (workflow_dispatch) to rebuild an existing tag's assets.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish, e.g. v1.1.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Check that the tag matches APP_VERSION
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+([-.][0-9A-Za-z.]+)?$') { throw "Not a version tag: $env:TAG" }
+          $ver = (Select-String -Path studio/__init__.py -Pattern '^APP_VERSION\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$ver" -ne $env:TAG) { throw "Tag $env:TAG does not match APP_VERSION $ver in studio/__init__.py" }
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements*.txt
+            packaging/constraints.txt
+
+      - name: Build and test
+        shell: powershell
+        run: .\build.ps1 -PythonExe (Get-Command python).Source -Test
+
+      - name: Release notes
+        shell: pwsh
+        run: |
+          $ver = $env:TAG.Substring(1)
+          $lines = Get-Content CHANGELOG.md
+          $start = [Array]::FindIndex($lines, [Predicate[string]] { param($l) $l -match "^##\s+\[?$([regex]::Escape($ver))\]?(\s|$)" })
+          $notes = if ($start -ge 0) {
+            $end = [Array]::FindIndex($lines, $start + 1, [Predicate[string]] { param($l) $l -match '^##\s' })
+            if ($end -lt 0) { $end = $lines.Length }
+            ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
+          } else { "Plaso Studio $env:TAG" }
+          $credit = "> **All of the forensic work is done by [plaso](https://github.com/log2timeline/plaso)** and the libraries it is built on. Plaso Studio only runs plaso's own tools for you with live progress. See the [README](https://github.com/sujayadkesar/PlasoStudio#credits-all-the-real-work-is-plaso) for credits and [THIRD-PARTY-NOTICES.md](https://github.com/sujayadkesar/PlasoStudio/blob/main/THIRD-PARTY-NOTICES.md) for licenses."
+          $sums = Get-Content release/SHA256SUMS.txt -Raw
+          $download = @"
+          ### Download
+          | File | What it is |
+          |---|---|
+          | ``PlasoStudio.exe`` | **One file, nothing to install.** Windows 10/11 x64. The first start unpacks once (about a minute); later starts are instant. |
+          | ``PlasoStudio-portable.zip`` | The same app as a plain folder, for USB sticks or machines where the exe is blocked. Unblock the zip (Properties → Unblock) before extracting. |
+          | ``SHA256SUMS.txt`` | Checksums. Verify with ``Get-FileHash .\PlasoStudio.exe -Algorithm SHA256``. |
+
+          The exe is not code-signed: if SmartScreen says "Windows protected your PC", choose **More info → Run anyway**.
+
+          ``````
+          $sums
+          ``````
+          "@
+          Set-Content -Path release/NOTES.md -Value "$credit`n`n$notes`n`n$download" -Encoding utf8
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = "release/PlasoStudio.exe", "release/PlasoStudio-portable.zip", "release/SHA256SUMS.txt"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @assets --clobber
+          } else {
+            gh release create $env:TAG @assets --title "Plaso Studio $($env:TAG.Substring(1))" --notes-file release/NOTES.md --verify-tag
+          }
+          if ($LASTEXITCODE) { throw "gh release failed" }

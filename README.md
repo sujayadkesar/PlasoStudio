@@ -5,6 +5,10 @@
 **A point-and-click Windows front end for [plaso (log2timeline)](https://github.com/log2timeline/plaso).**
 Select the evidence, press Start, get the timeline.
 
+[![Build](https://github.com/sujayadkesar/PlasoStudio/actions/workflows/build.yml/badge.svg)](https://github.com/sujayadkesar/PlasoStudio/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/sujayadkesar/PlasoStudio)](https://github.com/sujayadkesar/PlasoStudio/releases/latest)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 [Download the latest release](https://github.com/sujayadkesar/PlasoStudio/releases/latest) ·
 [What it does](#what-it-does) · [Credits](#credits-all-the-real-work-is-plaso) · [Licenses](#licenses)
 
@@ -188,12 +192,14 @@ Every bundled component, its version, license and source link is listed in
 ## Build it yourself
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
+powershell -ExecutionPolicy Bypass -File .\build.ps1 -Test
 ```
 
-The build machine needs Python 3.13 with the `py` launcher and Internet access for pip. The script:
+The build machine needs Python 3.13 (the `py` launcher, or pass `-PythonExe <path\to\python.exe>`) and
+Internet access for pip. The script:
 
-1. creates `.venv` and installs the pinned requirements plus PyInstaller;
+1. creates `.venv` and installs the requirements, pinned to the tested versions in
+   `packaging\constraints.txt`, plus PyInstaller;
 2. self-tests the source tree;
 3. freezes the app with `packaging\plaso_studio.spec` (a GUI exe and a console `plaso-engine.exe` that runs
    plaso's tools and multiprocessing workers);
@@ -201,7 +207,17 @@ The build machine needs Python 3.13 with the `py` launcher and Internet access f
    Windows;
 5. collects every third-party license into the app (`packaging\collect_licenses.py`);
 6. wraps everything into `release\PlasoStudio.exe` with a small C# launcher, compiled with the .NET Framework
-   compiler that ships with Windows, and writes `PlasoStudio-portable.zip` and `SHA256SUMS.txt`.
+   compiler that ships with Windows, and writes `PlasoStudio-portable.zip` and `SHA256SUMS.txt`;
+7. with `-Test`: unpacks the single-file exe (`PlasoStudio.exe --unpack-only`) and runs `tests\smoke_test.py`
+   on it: the frozen self-test, evidence scans and a full plaso job, with only Windows on the PATH.
+
+### Continuous integration and releases
+
+GitHub Actions builds and tests the exe this way on every push and pull request
+([build.yml](.github/workflows/build.yml)); the exe is attached to each run as an artifact. Pushing a version
+tag that matches `APP_VERSION` in `studio/__init__.py` (for example `v1.1.0`) builds, tests and publishes the
+GitHub release with the exe, the portable zip and checksums, using that version's section of
+[CHANGELOG.md](CHANGELOG.md) as the release notes ([release.yml](.github/workflows/release.yml)).
 
 ### Run from source
 
